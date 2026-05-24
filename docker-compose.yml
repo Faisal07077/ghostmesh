@@ -1,0 +1,90 @@
+version: "3.9"
+
+services:
+  honeypot:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.honeypot
+    container_name: ghostmesh-honeypot
+    restart: unless-stopped
+    ports:
+      - "2222:2222"   # SSH honeypot
+      - "2121:2121"   # FTP honeypot
+      - "8080:8080"   # HTTP honeypot
+    volumes:
+      - ghostmesh-data:/data
+    environment:
+      - PYTHONUNBUFFERED=1
+    networks:
+      - ghostmesh-net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.socket(); s.connect(('localhost', 2222)); s.close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dashboard
+    container_name: ghostmesh-dashboard
+    restart: unless-stopped
+    ports:
+      - "8501:8501"   # Streamlit dashboard
+    volumes:
+      - ghostmesh-data:/data
+    environment:
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      - honeypot
+    networks:
+      - ghostmesh-net
+
+  geoip-enricher:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.honeypot
+    container_name: ghostmesh-geoip
+    restart: unless-stopped
+    command: >
+      sh -c "while true; do
+        python3 -c 'import sys; sys.path.insert(0, \"/app\"); from geoip.enricher import enrich_all_sessions; enrich_all_sessions()';
+        sleep 300;
+      done"
+    volumes:
+      - ghostmesh-data:/data
+    environment:
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      - honeypot
+    networks:
+      - ghostmesh-net
+
+  analyzer:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.honeypot
+    container_name: ghostmesh-analyzer
+    restart: unless-stopped
+    command: >
+      sh -c "while true; do
+        python3 -c 'import sys; sys.path.insert(0, \"/app\"); from analyzer.clustering import run_clustering; import json; r=run_clustering(); print(json.dumps(r, indent=2))';
+        sleep 600;
+      done"
+    volumes:
+      - ghostmesh-data:/data
+    environment:
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      - honeypot
+    networks:
+      - ghostmesh-net
+
+volumes:
+  ghostmesh-data:
+    driver: local
+
+networks:
+  ghostmesh-net:
+    driver: bridge

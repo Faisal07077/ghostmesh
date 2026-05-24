@@ -1,0 +1,5 @@
+echo "data/
+__pycache__/
+*.pyc
+.env
+*.db" | Out-File -FilePath ".gitignore" -Encoding UTF8
